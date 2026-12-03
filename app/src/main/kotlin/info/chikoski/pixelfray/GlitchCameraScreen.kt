@@ -27,6 +27,8 @@ import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -104,6 +106,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
@@ -348,6 +351,10 @@ fun GlitchCameraScreen(viewModel: GlitchViewModel) {
             }
         }
 
+        LaunchedEffect(displayRotation, effectiveTargetRotation, layoutMode) {
+            viewModel.syncDisplayOrientationAndLayout(displayRotation, effectiveTargetRotation, layoutMode)
+        }
+
         val movablePreviewPane = remember {
             movableContentOf { cornerRadius: Dp, paneModifier: Modifier ->
                 val currentState = uiState.value
@@ -355,8 +362,10 @@ fun GlitchCameraScreen(viewModel: GlitchViewModel) {
                     resolution = currentState.resolution,
                     effectPass = currentState.effectPass,
                     segmentationStatus = currentState.segmentationStatus,
+                    objectSelectionPhase = currentState.objectSelectionPhase,
                     zoomOption = currentState.zoomOption,
                     statusMessage = currentState.statusMessage,
+                    tapFeedback = currentState.tapFeedback,
                     showPermissionPrompt = !hasCameraPermissionState.value && !currentState.isBenchmarkWarmup,
                     previewFrame = previewFrame,
                     previewRenderer = viewModel.previewRenderer,
@@ -365,6 +374,9 @@ fun GlitchCameraScreen(viewModel: GlitchViewModel) {
                     onSelectResolution = viewModel::selectResolution,
                     onSelectEffectPass = viewModel::selectEffectPass,
                     onSelectZoom = viewModel::selectZoom,
+                    onPreviewTap = viewModel::onPreviewTap,
+                    onTapFeedbackFinished = viewModel::clearTapFeedback,
+                    onClearObjectSelection = viewModel::clearObjectSelection,
                     modifier = paneModifier,
                 )
             }
@@ -689,8 +701,10 @@ private fun CameraPreviewPane(
     resolution: CameraResolutionOption,
     effectPass: EffectTargetPass,
     segmentationStatus: SegmentationStatus,
+    objectSelectionPhase: ObjectSelectionPhase,
     zoomOption: CameraZoomOption,
     statusMessage: String?,
+    tapFeedback: TapFeedbackEvent?,
     showPermissionPrompt: Boolean,
     previewFrame: State<PreviewFrame>,
     previewRenderer: PreviewRenderer,
@@ -699,6 +713,9 @@ private fun CameraPreviewPane(
     onSelectResolution: (CameraResolutionOption) -> Unit,
     onSelectEffectPass: (EffectTargetPass) -> Unit,
     onSelectZoom: (CameraZoomOption) -> Unit,
+    onPreviewTap: (Float, Float, Float, Float) -> Unit,
+    onTapFeedbackFinished: (Long) -> Unit,
+    onClearObjectSelection: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(cornerRadius)
@@ -708,23 +725,39 @@ private fun CameraPreviewPane(
             .clipToBounds()
             .background(ColorSurfaceDark),
     ) {
-        // Frames are drawn into this surface by PreviewRenderer on the presentation thread
-        // (glitch-present), so a new frame involves neither recomposition nor a Compose draw
-        // pass.
-        AndroidExternalSurface(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .clipToBounds(),
+                .pointerInput(Unit) {
+                    detectTapGestures { offset ->
+                        onPreviewTap(offset.x, offset.y, size.width.toFloat(), size.height.toFloat())
+                    }
+                },
         ) {
-            previewRenderer.backgroundColor = ColorSurfaceDark.toArgb()
-            onSurface { surface, width, height ->
-                previewRenderer.attach(surface, width, height)
-                surface.onChanged { newWidth, newHeight -> previewRenderer.resize(this, newWidth, newHeight) }
-                surface.onDestroyed { previewRenderer.detach(this) }
+            // Frames are drawn into this surface by PreviewRenderer on the presentation thread
+            // (glitch-present), so a new frame involves neither recomposition nor a Compose draw
+            // pass.
+            AndroidExternalSurface(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clipToBounds(),
+            ) {
+                previewRenderer.backgroundColor = ColorSurfaceDark.toArgb()
+                onSurface { surface, width, height ->
+                    previewRenderer.attach(surface, width, height)
+                    surface.onChanged { newWidth, newHeight -> previewRenderer.resize(this, newWidth, newHeight) }
+                    surface.onDestroyed { previewRenderer.detach(this) }
+                }
             }
-        }
 
-        RuleOfThirdsGrid(modifier = Modifier.fillMaxSize())
+            RuleOfThirdsGrid(modifier = Modifier.fillMaxSize())
+
+            TapFocusOverlay(
+                tapFeedback = tapFeedback,
+                onAnimationFinished = onTapFeedbackFinished,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
 
         Box(
             modifier = Modifier
@@ -735,24 +768,52 @@ private fun CameraPreviewPane(
                     ),
                 ),
         ) {
-            // Top-left resolution and subject pass dropdown pills
-            Row(
+            // Top-left resolution, subject pass, selection clear chip, and permission prompt
+            Column(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(top = 14.dp, start = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                ResolutionDropdownPill(
-                    selected = resolution,
-                    onSelect = onSelectResolution,
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ResolutionDropdownPill(
+                        selected = resolution,
+                        onSelect = onSelectResolution,
+                    )
 
-                EffectPassDropdownPill(
-                    selected = effectPass,
-                    segmentationStatus = segmentationStatus,
-                    onSelect = onSelectEffectPass,
-                )
+                    EffectPassDropdownPill(
+                        selected = effectPass,
+                        segmentationStatus = segmentationStatus,
+                        objectSelectionPhase = objectSelectionPhase,
+                        onSelect = onSelectEffectPass,
+                    )
+                }
+
+                if (objectSelectionPhase != ObjectSelectionPhase.INACTIVE) {
+                    ObjectSelectionClearChip(
+                        phase = objectSelectionPhase,
+                        onClick = onClearObjectSelection,
+                    )
+                }
+
+                if (showPermissionPrompt) {
+                    Surface(
+                        color = ColorSurfaceDark.copy(alpha = 0.92f),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.clickable(onClick = onRequestPermission),
+                    ) {
+                        Text(
+                            text = "カメラ権限を許可",
+                            color = ColorAccentLime,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
             }
 
             // Top-right FPS badge pill
@@ -762,25 +823,6 @@ private fun CameraPreviewPane(
                     .align(Alignment.TopEnd)
                     .padding(top = 18.dp, end = 16.dp),
             )
-
-            if (showPermissionPrompt) {
-                Surface(
-                    color = ColorSurfaceDark.copy(alpha = 0.92f),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(top = 56.dp, start = 16.dp)
-                        .clickable(onClick = onRequestPermission),
-                ) {
-                    Text(
-                        text = "カメラ権限を許可",
-                        color = ColorAccentLime,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
-                }
-            }
 
             statusMessage?.let { msg ->
                 Surface(
@@ -810,6 +852,75 @@ private fun CameraPreviewPane(
                     .padding(bottom = 16.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun TapFocusOverlay(
+    tapFeedback: TapFeedbackEvent?,
+    onAnimationFinished: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val event = tapFeedback ?: return
+    val progress = remember(event.id) { Animatable(0f) }
+    LaunchedEffect(event.id) {
+        progress.snapTo(0f)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 380),
+        )
+        onAnimationFinished(event.id)
+    }
+    Canvas(modifier = modifier) {
+        val t = progress.value
+        if (t >= 1f) return@Canvas
+        val cx = event.normalizedX.coerceIn(0f, 1f) * size.width
+        val cy = event.normalizedY.coerceIn(0f, 1f) * size.height
+        val baseRadius = 18.dp.toPx()
+        val maxRadius = 36.dp.toPx()
+        val radius = baseRadius + (maxRadius - baseRadius) * t
+        val alpha = (1f - t).coerceIn(0f, 1f)
+        drawCircle(
+            color = ColorAccentLime.copy(alpha = alpha * 0.9f),
+            radius = radius,
+            center = Offset(cx, cy),
+            style = Stroke(width = 2.dp.toPx()),
+        )
+        drawCircle(
+            color = ColorAccentLime.copy(alpha = alpha * 0.22f),
+            radius = radius * 0.65f,
+            center = Offset(cx, cy),
+        )
+    }
+}
+
+@Composable
+private fun ObjectSelectionClearChip(
+    phase: ObjectSelectionPhase,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val label = when (phase) {
+        ObjectSelectionPhase.PENDING -> "対象認識中 ×"
+        ObjectSelectionPhase.TRACKING -> "対象選択中 ×"
+        ObjectSelectionPhase.INACTIVE -> return
+    }
+    Surface(
+        color = ColorSurfaceDark.copy(alpha = 0.92f),
+        shape = RoundedCornerShape(14.dp),
+        modifier = modifier
+            .border(1.dp, ColorAccentLime.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = "選択中の対象を解除" },
+    ) {
+        Text(
+            text = label,
+            color = ColorAccentLime,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
     }
 }
 
@@ -913,11 +1024,17 @@ private fun ResolutionDropdownPill(
 private fun EffectPassDropdownPill(
     selected: EffectTargetPass,
     segmentationStatus: SegmentationStatus,
+    objectSelectionPhase: ObjectSelectionPhase,
     onSelect: (EffectTargetPass) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val statusDescription = segmentationStatusLabel(segmentationStatus)
+    val statusDescription = segmentationStatusLabel(segmentationStatus, objectSelectionPhase)
+    val effectiveIconStatus = when (objectSelectionPhase) {
+        ObjectSelectionPhase.PENDING -> SegmentationStatus.NO_SUBJECT
+        ObjectSelectionPhase.TRACKING -> SegmentationStatus.DETECTED
+        ObjectSelectionPhase.INACTIVE -> segmentationStatus
+    }
 
     Box(modifier = modifier) {
         Row(
@@ -944,7 +1061,7 @@ private fun EffectPassDropdownPill(
                     maxLines = 1,
                     softWrap = false,
                 )
-                if (segmentationStatus == SegmentationStatus.UNAVAILABLE) {
+                if (effectiveIconStatus == SegmentationStatus.UNAVAILABLE) {
                     Box(
                         modifier = Modifier
                             .size(5.dp)
@@ -998,10 +1115,10 @@ private fun EffectPassDropdownPill(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    SegmentationStatusIcon(status = segmentationStatus)
+                    SegmentationStatusIcon(status = effectiveIconStatus)
                     Text(
                         text = statusDescription,
-                        color = if (segmentationStatus == SegmentationStatus.UNAVAILABLE) {
+                        color = if (effectiveIconStatus == SegmentationStatus.UNAVAILABLE) {
                             ColorRecordAccent
                         } else {
                             ColorTextSecondary
@@ -1014,11 +1131,18 @@ private fun EffectPassDropdownPill(
     }
 }
 
-private fun segmentationStatusLabel(status: SegmentationStatus): String = when (status) {
-    SegmentationStatus.DETECTED -> "人物検出中"
-    SegmentationStatus.NO_SUBJECT -> "人物未検出"
-    SegmentationStatus.INACTIVE -> "セグメンテーション無効"
-    SegmentationStatus.UNAVAILABLE -> "セグメンテーション利用不可"
+private fun segmentationStatusLabel(
+    status: SegmentationStatus,
+    objectSelectionPhase: ObjectSelectionPhase = ObjectSelectionPhase.INACTIVE,
+): String = when (objectSelectionPhase) {
+    ObjectSelectionPhase.PENDING -> "対象認識中"
+    ObjectSelectionPhase.TRACKING -> "対象追従中"
+    ObjectSelectionPhase.INACTIVE -> when (status) {
+        SegmentationStatus.DETECTED -> "人物検出中"
+        SegmentationStatus.NO_SUBJECT -> "人物未検出"
+        SegmentationStatus.INACTIVE -> "セグメンテーション無効"
+        SegmentationStatus.UNAVAILABLE -> "セグメンテーション利用不可"
+    }
 }
 
 @Composable
@@ -1101,6 +1225,11 @@ private fun LensZoomSelectorPill(
             .height(40.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(ColorSurfaceDark)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            )
             .padding(horizontal = 6.dp)
             .selectableGroup(),
         horizontalArrangement = Arrangement.SpaceBetween,

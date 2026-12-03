@@ -39,6 +39,9 @@ class PreviewRenderer(private val drawExecutor: Executor) {
     @Volatile
     var backgroundColor: Int = Color.BLACK
 
+    @Volatile
+    private var latestViewport: PreviewViewportMetrics? = null
+
     // Only touched on the presentation thread.
     private var lastFrame: Bitmap? = null
     private var fallback: Bitmap? = null
@@ -69,9 +72,15 @@ class PreviewRenderer(private val drawExecutor: Executor) {
     fun detach(target: Surface) {
         synchronized(lock) {
             // A surface created for a new layout may already be attached.
-            if (target === surface) surface = null
+            if (target === surface) {
+                surface = null
+                latestViewport = null
+            }
         }
     }
+
+    /** Returns the most recently drawn surface and frame geometry for tap coordinate mapping. */
+    fun currentViewportMetrics(): PreviewViewportMetrics? = latestViewport
 
     /** Draws [bitmap] now. Call on the presentation thread; [bitmap] may be overwritten once this returns. */
     fun render(bitmap: Bitmap) {
@@ -120,6 +129,12 @@ class PreviewRenderer(private val drawExecutor: Executor) {
                 val top = (height - dstHeight) / 2
                 dstRect.set(left, top, left + dstWidth, top + dstHeight)
                 canvas.drawBitmap(bitmap, null, dstRect, paint)
+                latestViewport = PreviewViewportMetrics(
+                    surfaceWidth = width,
+                    surfaceHeight = height,
+                    frameWidth = bitmap.width,
+                    frameHeight = bitmap.height,
+                )
             }
         } finally {
             target.unlockCanvasAndPost(canvas)

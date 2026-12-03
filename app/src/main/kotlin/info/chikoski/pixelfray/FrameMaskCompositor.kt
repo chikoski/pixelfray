@@ -84,9 +84,12 @@ object FrameMaskCompositor {
         return columns
     }
 
-    internal fun computeHasForegroundSubject(weights: ByteArray): Boolean {
+    internal fun computeHasForegroundSubject(
+        weights: ByteArray,
+        minCoveragePerMille: Int = SUBJECT_COVERAGE_PER_MILLE,
+    ): Boolean {
         if (weights.isEmpty()) return false
-        val thresholdCount = subjectThresholdCount(weights.size)
+        val thresholdCount = subjectThresholdCount(weights.size, minCoveragePerMille)
         var foregroundPixels = 0
         for (weight in weights) {
             if ((weight.toInt() and 0xFF) >= SUBJECT_CONFIDENCE_THRESHOLD_WEIGHT) {
@@ -99,8 +102,10 @@ object FrameMaskCompositor {
         return false
     }
 
-    private fun subjectThresholdCount(pixelCount: Int): Int =
-        maxOf(1, ((pixelCount.toLong() * SUBJECT_COVERAGE_PER_MILLE) / 1000L).toInt())
+    private fun subjectThresholdCount(
+        pixelCount: Int,
+        minCoveragePerMille: Int = SUBJECT_COVERAGE_PER_MILLE,
+    ): Int = maxOf(1, ((pixelCount.toLong() * minCoveragePerMille) / 1000L).toInt())
 
     fun quantizeConfidenceFloats(
         floats: FloatBuffer,
@@ -125,12 +130,14 @@ object FrameMaskCompositor {
         maskHeight: Int,
         reuseBuffer: ByteArray? = null,
         applySigmoid: Boolean = false,
+        minCoveragePerMille: Int = SUBJECT_COVERAGE_PER_MILLE,
     ): ForegroundMask = quantizeFloats(
         maskWidth = maskWidth,
         maskHeight = maskHeight,
         availableFloats = floats.size,
         reuseBuffer = reuseBuffer,
         applySigmoid = applySigmoid,
+        minCoveragePerMille = minCoveragePerMille,
     ) { i ->
         floats[i]
     }
@@ -141,6 +148,7 @@ object FrameMaskCompositor {
         availableFloats: Int,
         reuseBuffer: ByteArray?,
         applySigmoid: Boolean = false,
+        minCoveragePerMille: Int = SUBJECT_COVERAGE_PER_MILLE,
         readFloat: (Int) -> Float,
     ): ForegroundMask {
         require(maskWidth > 0 && maskHeight > 0) { "Invalid mask dimensions ${maskWidth}x$maskHeight" }
@@ -170,7 +178,7 @@ object FrameMaskCompositor {
             }
             weights[i] = quantized.toByte()
         }
-        val hasSubject = foregroundPixels >= subjectThresholdCount(count)
+        val hasSubject = foregroundPixels >= subjectThresholdCount(count, minCoveragePerMille)
         return ForegroundMask(maskWidth, maskHeight, weights, hasSubject)
     }
 

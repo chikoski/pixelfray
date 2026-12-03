@@ -28,6 +28,7 @@ import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -60,6 +61,12 @@ enum class ControlMode(val label: String) {
     SINGLE_FILTER("シングル"),
 }
 
+data class TapFeedbackEvent(
+    val id: Long,
+    val normalizedX: Float,
+    val normalizedY: Float,
+)
+
 data class GlitchUiState(
     val lensFacing: Int = CameraSelector.LENS_FACING_BACK,
     val resolution: CameraResolutionOption = CameraResolutionOption.QHD_540P,
@@ -74,6 +81,9 @@ data class GlitchUiState(
     val pngFilterOption: PngFilterOption = PngFilterOption.DEFAULT,
     val effectPass: EffectTargetPass = EffectTargetPass.DEFAULT,
     val segmentationStatus: SegmentationStatus = SegmentationStatus.INACTIVE,
+    val objectSelectionPhase: ObjectSelectionPhase = ObjectSelectionPhase.INACTIVE,
+    val touchSelectionAvailable: Boolean = true,
+    val tapFeedback: TapFeedbackEvent? = null,
     val activeRecipeYaml: String = RecipePresets.curated.first().yaml,
     val fallbackPreviewBitmap: Bitmap? = null,
     val presetThumbnails: Map<String, Bitmap> = emptyMap(),
@@ -158,6 +168,12 @@ class GlitchViewModel : ViewModel() {
     private var frameSegmenter: FrameSegmenter? = null
     private var cleared = false
     private val statusTracker = SegmentationStatusTracker()
+    private val touchSelectionController = TouchSelectionController()
+    private val nextTapFeedbackId = AtomicLong(0L)
+    private var lastDisplayRotationAndLayout: Triple<Int, Int, PixelfrayLayoutMode>? = null
+
+    @Volatile
+    private var activeEngineLensFacing: Int = CameraSelector.LENS_FACING_BACK
 
     private val _uiState = MutableStateFlow(GlitchUiState())
     val uiState: StateFlow<GlitchUiState> = _uiState.asStateFlow()
@@ -189,7 +205,17 @@ class GlitchViewModel : ViewModel() {
         val appContext = context.applicationContext
         synchronized(segmenterLock) {
             if (!cleared && frameSegmenter == null) {
-                frameSegmenter = MediaPipeFrameSegmenter(appContext)
+                frameSegmenter = HybridFrameSegmenter(
+                    personSegmenter = MediaPipeFrameSegmenter(appContext),
+                    interactiveRunner = MediaPipeInteractiveMaskRunner(appContext),
+                    controller = touchSelectionController,
+                    currentLensFacing = { activeEngineLensFacing },
+                    currentVisibleViewport = {
+                        previewRenderer.currentViewportMetrics()
+                            ?.let(PreviewCoordinateMapper::computeVisibleFrameRect)
+                    },
+                    onSelectionEvent = ::handleSelectionEvent,
+                )
             }
         }
         if (!baseAssetsLoaded.compareAndSet(false, true)) return
@@ -372,7 +398,14 @@ class GlitchViewModel : ViewModel() {
                     outputBuffer = framePool::acquire,
                 )
             }
-            latestFrame.offer(extracted)
+            latestFrame.offer(
+                ExtractedFrame(
+                    width = extracted.width,
+                    height = extracted.height,
+                    rgbaBytes = extracted.rgbaBytes,
+                    lensFacing = currentState.lensFacing,
+                ),
+            )
             frameReady.trySend(Unit)
         } catch (t: Throwable) {
             _uiState.update { state ->
@@ -400,6 +433,9 @@ class GlitchViewModel : ViewModel() {
      */
     private suspend fun runEngine(frame: ExtractedFrame) {
         try {
+            if (frame.lensFacing >= 0) {
+                activeEngineLensFacing = frame.lensFacing
+            }
             val pass = _uiState.value.effectPass
             val segmenter = if (pass.requiresSegmentation) {
                 synchronized(segmenterLock) { frameSegmenter }
@@ -475,32 +511,186 @@ class GlitchViewModel : ViewModel() {
     }
 
     fun toggleCameraLens() {
+        val phase = touchSelectionController.onCameraLensChanged()
         _uiState.update { state ->
             val nextLens = if (state.lensFacing == CameraSelector.LENS_FACING_BACK) {
                 CameraSelector.LENS_FACING_FRONT
             } else {
                 CameraSelector.LENS_FACING_BACK
             }
-            state.copy(lensFacing = nextLens)
+            state.copy(
+                lensFacing = nextLens,
+                objectSelectionPhase = phase,
+            )
         }
     }
 
     fun selectResolution(option: CameraResolutionOption) {
-        _uiState.update { state -> state.copy(resolution = option) }
+        _uiState.update { state ->
+            val phase = if (option != state.resolution) {
+                touchSelectionController.onResolutionChanged()
+            } else {
+                state.objectSelectionPhase
+            }
+            state.copy(
+                resolution = option,
+                objectSelectionPhase = phase,
+            )
+        }
     }
 
     fun selectEffectPass(pass: EffectTargetPass) {
+        val phase = touchSelectionController.onPassChanged(pass)
         _uiState.update { state ->
             val nextStatus = statusTracker.resolveForPassSelection(state.segmentationStatus, pass)
             state.copy(
                 effectPass = pass,
                 segmentationStatus = nextStatus,
+                objectSelectionPhase = phase,
             )
         }
     }
 
     fun selectZoom(option: CameraZoomOption) {
-        _uiState.update { state -> state.copy(zoomOption = option) }
+        _uiState.update { state ->
+            val phase = if (option != state.zoomOption) {
+                touchSelectionController.onZoomChanged()
+            } else {
+                state.objectSelectionPhase
+            }
+            state.copy(
+                zoomOption = option,
+                objectSelectionPhase = phase,
+            )
+        }
+    }
+
+    fun onPreviewTap(tapX: Float, tapY: Float, viewWidth: Float, viewHeight: Float) {
+        val metrics = previewRenderer.currentViewportMetrics() ?: return
+        val normalizedFramePoint = PreviewCoordinateMapper.viewTapToNormalizedFrame(
+            tapX = tapX,
+            tapY = tapY,
+            viewWidth = viewWidth,
+            viewHeight = viewHeight,
+            metrics = metrics,
+        ) ?: return
+        when (val outcome = touchSelectionController.onPreviewTap(_uiState.value.effectPass, normalizedFramePoint)) {
+            TapOutcome.Ignored -> Unit
+            TapOutcome.Unavailable -> {
+                _uiState.update { state ->
+                    state.copy(
+                        touchSelectionAvailable = false,
+                        statusMessage = "物体選択を利用できません",
+                    )
+                }
+            }
+            is TapOutcome.Selected -> {
+                val feedback = TapFeedbackEvent(
+                    id = nextTapFeedbackId.incrementAndGet(),
+                    normalizedX = (tapX / viewWidth).coerceIn(0f, 1f),
+                    normalizedY = (tapY / viewHeight).coerceIn(0f, 1f),
+                )
+                _uiState.update { state ->
+                    val nextStatus = if (outcome.targetPass != state.effectPass) {
+                        statusTracker.resolveForPassSelection(state.segmentationStatus, outcome.targetPass)
+                    } else {
+                        state.segmentationStatus
+                    }
+                    state.copy(
+                        effectPass = outcome.targetPass,
+                        segmentationStatus = nextStatus,
+                        objectSelectionPhase = outcome.phase,
+                        tapFeedback = feedback,
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearTapFeedback(eventId: Long) {
+        _uiState.update { state ->
+            if (state.tapFeedback?.id == eventId) state.copy(tapFeedback = null) else state
+        }
+    }
+
+    fun clearObjectSelection() {
+        val phase = touchSelectionController.clearSelection()
+        _uiState.update { state ->
+            if (state.objectSelectionPhase == phase) state else state.copy(objectSelectionPhase = phase)
+        }
+    }
+
+    fun syncDisplayOrientationAndLayout(
+        displayRotation: Int,
+        targetRotation: Int,
+        layoutMode: PixelfrayLayoutMode,
+    ) {
+        val current = Triple(displayRotation, targetRotation, layoutMode)
+        val previous = lastDisplayRotationAndLayout
+        lastDisplayRotationAndLayout = current
+        if (previous != null && previous != current) {
+            val phase = touchSelectionController.onOrientationOrPostureChanged()
+            _uiState.update { state ->
+                if (state.objectSelectionPhase == phase) state else state.copy(objectSelectionPhase = phase)
+            }
+        }
+    }
+
+    private fun handleSelectionEvent(event: SelectionUiEvent) {
+        when (event) {
+            is SelectionUiEvent.PhaseChanged -> {
+                _uiState.update { state ->
+                    if (touchSelectionController.snapshot().generation != event.generation) {
+                        state
+                    } else if (state.objectSelectionPhase == event.phase) {
+                        state
+                    } else {
+                        state.copy(objectSelectionPhase = event.phase)
+                    }
+                }
+            }
+            is SelectionUiEvent.InteractiveUnavailable -> {
+                _uiState.update { state ->
+                    if (touchSelectionController.snapshot().generation != event.generation) {
+                        state.copy(touchSelectionAvailable = false)
+                    } else {
+                        state.copy(
+                            objectSelectionPhase = ObjectSelectionPhase.INACTIVE,
+                            touchSelectionAvailable = false,
+                            statusMessage = if (event.personStillAvailable) {
+                                "物体選択を利用できません"
+                            } else {
+                                "セグメンテーションを利用できません"
+                            },
+                        )
+                    }
+                }
+            }
+            is SelectionUiEvent.EmptyInitialMask -> {
+                _uiState.update { state ->
+                    if (touchSelectionController.snapshot().generation != event.generation) {
+                        state
+                    } else {
+                        state.copy(
+                            objectSelectionPhase = ObjectSelectionPhase.INACTIVE,
+                            statusMessage = "タッチ位置の物体を認識できませんでした",
+                        )
+                    }
+                }
+            }
+            is SelectionUiEvent.TrackingLost -> {
+                _uiState.update { state ->
+                    if (touchSelectionController.snapshot().generation != event.generation) {
+                        state
+                    } else {
+                        state.copy(
+                            objectSelectionPhase = ObjectSelectionPhase.INACTIVE,
+                            statusMessage = "対象の追従を解除しました",
+                        )
+                    }
+                }
+            }
+        }
     }
 
     fun selectControlMode(mode: ControlMode) {
