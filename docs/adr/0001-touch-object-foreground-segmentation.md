@@ -1,6 +1,6 @@
 # 0001. タッチ選択による前景物体セグメンテーションと追従の設計
 
-- ステータス: Proposed
+- ステータス: Accepted
 - 日付: 2026-12-02
 - 関連 Issue: #10
 
@@ -134,6 +134,19 @@ Compose の視覚フィードバックは `AndroidExternalSurface` 上のオー�
 - 移動、カメラパン、部分遮蔽、凹形状物体、および画面外退出に対する Point と Scribble 追従の安定性評価
 
 性能と品質の目標および撤退基準として、ミドルレンジ相当の `arm64-v8a` 検証端末における 540p 設定時を基準に数値で評価します。目標基準は、物体セグメンテーション 1 フレームの推論時間の中央値が 100 ミリ秒以内かつ 90 パーセンタイルが 140 ミリ秒以内であること、および非同期合成時のプレビュー表示が毎秒 20 フレーム以上を維持することです。推論時間の中央値が 150 ミリ秒を超えるかプレビュー表示が毎秒 20 フレームを下回り、動体境界のずれが実用に耐えない場合は撤退ラインとみなします。その場合は、マスクの動き補償の導入、録画中のみの同期モード切替、または本 ADR の改訂および `Superseded` による別モデル採用へ判断を切り替えます。ROI 前処理計算器に回避不能な GL 依存が残る場合も、案 A 派生案への切替または ADR 改訂を行います。
+
+### スパイク事前検証の確定結果
+
+実装開始前に公式 `magic_touch.tflite` とローカルの `tasks-vision-0.10.21.aar` を解析し、モデル仕様と ROI 前処理の依存関係を確認しました。確認済みの仕様は次の項目です。
+
+- モデルサイズ 6,227,884 バイトおよび SHA-256 値の確定
+- 入力テンソル形状 1×512×512×4 RGBA および出力テンソル形状 1×512×512×1 の確定
+- 出力演算子 `LOGISTIC` による 0.0 から 1.0 確率出力の確定
+- `SetAlphaCalculator` における GL 依存の存在
+
+モデル本体の配布元は `https://storage.googleapis.com/mediapipe-models/interactive_segmenter/magic_touch/float32/1/magic_touch.tflite` で、SHA-256 値は `e24338a717c1b7ad8d159666677ef400babb7f33b8ad60c4d96db4ecf694cd25` です。入力テンソルの第 4 チャネルがユーザー ROI マスク、出力テンソルの最終演算子が `LOGISTIC` の確率マップであることを確認しました。
+
+また、`libmediapipe_tasks_vision_jni.so` のシンボル解析により、`InteractiveSegmenterGraph` の ROI 合成に使う `SetAlphaCalculator` が `GlCalculatorHelper` の GL 依存を持つことを確認しました。この結果に基づき、純 Kotlin で RGBA アルファチャネルへ ROI を描画して既存の `CpuSelfieSegmenterGraph` 上で `magic_touch.tflite` を実行する案 A 派生案を採用します。なお、現時点で Android 実機は未接続であるため、`arm64-v8a` 実機での推論時間とプレビュー FPS の実測は引き続き実機検証待ちとして扱います。
 
 ## 結果と波及影響
 

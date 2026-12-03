@@ -6,7 +6,7 @@
 
 | ADR | タイトル | ステータス | 関連 Issue |
 | :-- | :------- | :--------- | :--------- |
-| [0001](0001-touch-object-foreground-segmentation.md) | タッチ選択による前景物体セグメンテーションと追従の設計 | Proposed | #10 |
+| [0001](0001-touch-object-foreground-segmentation.md) | タッチ選択による前景物体セグメンテーションと追従の設計 | Accepted | #10 |
 
 ## ADR を作成する基準
 
