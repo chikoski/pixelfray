@@ -9,7 +9,10 @@ plugins {
     id("io.github.wasm2kt")
 }
 
-abstract class DownloadSelfieSegmenterTask : DefaultTask() {
+abstract class DownloadMediaPipeModelTask : DefaultTask() {
+    @get:Input
+    abstract val fileName: Property<String>
+
     @get:Input
     abstract val modelUrl: Property<String>
 
@@ -23,12 +26,13 @@ abstract class DownloadSelfieSegmenterTask : DefaultTask() {
     fun download() {
         val dir = outputDir.get().asFile
         dir.mkdirs()
-        val outFile = dir.resolve("selfie_segmenter.tflite")
+        val targetName = fileName.get()
+        val outFile = dir.resolve(targetName)
         val expected = expectedSha256.get().lowercase()
         if (outFile.isFile && sha256Hex(outFile.readBytes()) == expected) {
             return
         }
-        val tmpFile = dir.resolve("selfie_segmenter.tflite.tmp")
+        val tmpFile = dir.resolve("$targetName.tmp")
         var connection: HttpURLConnection? = null
         try {
             val opened = URI(modelUrl.get()).toURL().openConnection().apply {
@@ -43,7 +47,7 @@ abstract class DownloadSelfieSegmenterTask : DefaultTask() {
             }
             val actual = sha256Hex(tmpFile.readBytes())
             if (actual != expected) {
-                error("SHA-256 mismatch for selfie_segmenter.tflite: expected $expected, got $actual")
+                error("SHA-256 mismatch for $targetName: expected $expected, got $actual")
             }
             if (!tmpFile.renameTo(outFile)) {
                 tmpFile.copyTo(outFile, overwrite = true)
@@ -63,10 +67,18 @@ abstract class DownloadSelfieSegmenterTask : DefaultTask() {
     }
 }
 
-val downloadSelfieSegmenterModel = tasks.register<DownloadSelfieSegmenterTask>("downloadSelfieSegmenterModel") {
+val downloadSelfieSegmenterModel = tasks.register<DownloadMediaPipeModelTask>("downloadSelfieSegmenterModel") {
+    fileName.set("selfie_segmenter.tflite")
     modelUrl.set("https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/1/selfie_segmenter.tflite")
     expectedSha256.set("191ac9529ae506ee0beefa6b2c945a172dab9d07d1e802a290a4e4038226658b")
-    outputDir.set(layout.buildDirectory.dir("generated/mediapipeAssets"))
+    outputDir.set(layout.buildDirectory.dir("generated/mediapipeAssets/selfie"))
+}
+
+val downloadInteractiveSegmenterModel = tasks.register<DownloadMediaPipeModelTask>("downloadInteractiveSegmenterModel") {
+    fileName.set("magic_touch.tflite")
+    modelUrl.set("https://storage.googleapis.com/mediapipe-models/interactive_segmenter/magic_touch/float32/1/magic_touch.tflite")
+    expectedSha256.set("e24338a717c1b7ad8d159666677ef400babb7f33b8ad60c4d96db4ecf694cd25")
+    outputDir.set(layout.buildDirectory.dir("generated/mediapipeAssets/interactive"))
 }
 
 android {
@@ -146,7 +158,11 @@ androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(
             downloadSelfieSegmenterModel,
-            DownloadSelfieSegmenterTask::outputDir,
+            DownloadMediaPipeModelTask::outputDir,
+        )
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            downloadInteractiveSegmenterModel,
+            DownloadMediaPipeModelTask::outputDir,
         )
     }
 }

@@ -21,6 +21,9 @@ git clone --recursive https://github.com/chikoski/pixelfray.git
 * `GlitchEngine.kt`
 * `FrameMaskCompositor.kt`
 * `MediaPipeFrameSegmenter.kt`
+* `TouchObjectSegmentation.kt`
+* `InteractiveObjectSegmenter.kt`
+* `HybridFrameSegmenter.kt`
 * `CpuSelfieSegmenterGraph.kt`
 * `RecipePresets.kt`
 * `FrameConverter.kt`
@@ -63,9 +66,20 @@ PNG セッションのエンコード色空間は `ColorType.RGB` です。入�
 
 前景パスと背景パスの処理では、Wasm コンポーネントによるグリッチ処理とセグメンテーション推論を並列に実行します。推論で得られた前景信頼度は `FrameMaskCompositor.kt` で 0 から 255 の整数重みへ変換し、元フレームとグリッチ済みフレームの RGB 各チャンネルをホスト側で線形補間します。
 
+また、プレビュー上の任意の位置をタッチすることで、人物以外の物体を前景として選択し追従できます。詳しい設計判断は [ADR 0001](docs/adr/0001-touch-object-foreground-segmentation.md) に記録しています。タッチ選択の振る舞いは次の要素で構成します。
+
+* `全体` パスでのタッチによる `前景` パスへの自動切替
+* `前景` パスおよび `背景` パスでの現在パス維持選択
+* `なし` パスでのタッチ無効化
+* 単一物体の選択とフレーム間追従
+* 見失い時、カメラ切替時、ズーム変更時、および回転や姿勢変化時の自動解除
+* プレビュー上の解除チップによる手動解除
+
+タッチで物体を選択すると、`TouchObjectSegmentation.kt` の `PreviewCoordinateMapper` がセンタークロップの描画矩形から正規化座標を逆算します。`HybridFrameSegmenter.kt` は専用の低優先度スレッドで `InteractiveObjectSegmenter.kt` と `magic_touch.tflite` を用いて物体マスクを更新しつつ、エンジン段へは直近の有効マスクを同期返却してプレビューのフレームレートを維持します。物体を選択していない状態では `MediaPipeFrameSegmenter.kt` による人物自動検出が動作します。タッチ時のリップル表示と解除チップは Compose のオーバーレイ層のみに描画するため、静止画と録画映像には含まれません。`magic_touch.tflite` もビルド時の `downloadInteractiveSegmenterModel` タスクが SHA-256 を検証して取得します。
+
 動画録画では表示用の最終画像をそのままエンコーダーへ渡すため、すべてのパスで表示内容と一致した映像が記録されます。静止画保存では、全体パスは既存の `snapshot` を使い、前景、背景、なしの 3 パスでは最終合成後の RGBA フレームから PNG バイト列を生成します。
 
-`com.google.mediapipe:tasks-vision:0.10.21` は `arm64-v8a`、`armeabi-v7a`、`x86` 向けのネイティブライブラリのみを同梱しているため、`x86_64` エミュレーターではセグメンテーションの初期化に失敗します。失敗時は画面へ通知を表示した上で全体パスと同等の処理へフォールバックします。また、4 パスの動的切り替えとセグメンテーション連携について、実機およびエミュレーター上のライブカメラ動作は未確認です。
+`com.google.mediapipe:tasks-vision:0.10.21` は `arm64-v8a`、`armeabi-v7a`、`x86` 向けのネイティブライブラリのみを同梱しているため、`x86_64` エミュレーターではセグメンテーションの初期化に失敗します。失敗時は画面へ通知を表示した上で全体パスと同等の処理へフォールバックします。また、4 パスの動的切り替え、人物セグメンテーション連携、およびタッチ物体選択と追従の実機におけるライブカメラ動作と推論時間は未計測です。
 
 ## WebAssembly コンポーネントの更新手順
 

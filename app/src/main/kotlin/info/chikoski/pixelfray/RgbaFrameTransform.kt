@@ -140,4 +140,5 @@ class ExtractedFrame(
     val width: Int,
     val height: Int,
     val rgbaBytes: ByteArray,
+    val lensFacing: Int = -1,
 )

@@ -49,7 +49,7 @@ Pixelfray は Android 向けのカメラグリッチアプリです。カメラ�
 
 Gradle デーモンは `gradle/gradle-daemon-jvm.properties` の指定により JDK 21 で動作します。Gradle が JDK 21 を自動検出できない環境では、`~/.gradle/gradle.properties` またはコマンドライン引数で `org.gradle.java.installations.paths` に JDK 21 のパスを指定します。たとえば macOS の Homebrew 環境では `/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home` を指定します。ビルドには Android SDK Platform 35 が必要であり、`ANDROID_HOME` 環境変数または `local.properties` の `sdk.dir` でパスを指定します。
 
-初回ビルド時は `app/build.gradle.kts` の `downloadSelfieSegmenterModel` タスクが公式配布元から `selfie_segmenter.tflite` を取得し、SHA-256 を検証して生成アセットへ組み込みます。そのため初回のみネットワーク接続が必要です。
+初回ビルド時は `app/build.gradle.kts` の `downloadSelfieSegmenterModel` タスクと `downloadInteractiveSegmenterModel` タスクが公式配布元から `selfie_segmenter.tflite` と `magic_touch.tflite` を取得し、SHA-256 を検証して生成アセットへ組み込みます。そのため初回のみネットワーク接続が必要です。
 
 CI の [.github/workflows/ci.yml](.github/workflows/ci.yml) は `android` の 1 ジョブで構成されています。`submodules: recursive` でチェックアウトし、JDK 21 上でユニットテスト、release APK ビルド、および androidTest APK ビルドを検証します。
 
@@ -60,6 +60,8 @@ CI の [.github/workflows/ci.yml](.github/workflows/ci.yml) は `android` の 1 
 3 段フレームパイプラインではバッファと描画先の所有権を崩してはなりません。変換段は `FrameBufferPool` と `LatestFrameSlot` を経由してフレームを渡し、直ちに `ImageProxy` を閉じます。エンジン段は処理完了後の `finally` で入力バッファを `framePool` へ返却します。表示段は単一スレッド `glitch-present` 上で `previewBitmap` を専有し、`PreviewRenderer.detach` のロックによって破棄後の `Surface` へ描画しないことを保証してください。
 
 `CpuSelfieSegmenterGraph.kt` は `com.google.mediapipe.tasks.core` パッケージのまま維持する必要があります。MediaPipe のパッケージプライベートな API へリフレクションなしでアクセスし、`TensorsToSegmentationCalculator` を純 CPU の `TensorsToFloatsCalculator` へ書き換えて動作させるためです。
+
+`HybridFrameSegmenter.kt` と `InteractiveObjectSegmenter.kt` におけるタッチ選択推論は、`GlitchEngine` と `framePool` の所有権規約を守って分離してください。`HybridFrameSegmenter.segment` が `runEngine` の `finally` より前に専用ダブルバッファへフレームを同期コピーし、推論自体は専用の単一低優先度スレッドで非同期実行します。破棄時は `tryLock` とバックグラウンド解放によってメインスレッドを停止させない規約を維持してください。詳細な設計根拠は [ADR 0001](docs/adr/0001-touch-object-foreground-segmentation.md) に記載しています。
 
 `Mp4VideoRecorder` と `MediaStoreHelper` ではリソース解放と一時ファイル削除の規約を守ってください。0 フレームで終了する場合は `signalEndOfInputStream` を呼ばず、EOS 待機は `MAX_EOS_POLL_ATTEMPTS` で上限を設けます。初期化失敗、終了処理失敗、または MediaStore 書き込み失敗時には保留エントリと一時ファイルを確実に削除してください。
 

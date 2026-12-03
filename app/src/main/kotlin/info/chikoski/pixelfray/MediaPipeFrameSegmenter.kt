@@ -15,6 +15,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
+import kotlin.math.sqrt
 
 /**
  * [FrameSegmenter] backed by MediaPipe Tasks `selfie_segmenter.tflite` running strictly on CPU via
@@ -36,6 +37,7 @@ class MediaPipeFrameSegmenter(
     private var closeCleanupJob: Job? = null
 
     private var cpuGraph: CpuSelfieSegmenterGraph? = null
+    @Volatile
     private var initializationFailed = false
     private var consecutiveInferenceFailures = 0
     private var failureLogged = false
@@ -68,23 +70,25 @@ class MediaPipeFrameSegmenter(
                 val floats = FrameTrace.section(FrameTrace.SEGMENT) {
                     graph.segment(inputImage)
                 } ?: return null
-                if (floats.size != MASK_PIXEL_COUNT) {
+                val maskDim = resolveSquareMaskDimension(floats.size)
+                if (maskDim == null) {
                     if (!failureLogged) {
                         failureLogged = true
                         Log.w(
                             TAG,
-                            "Unexpected selfie segmenter output size ${floats.size} (expected $MASK_PIXEL_COUNT)",
+                            "Unexpected selfie segmenter output size ${floats.size}",
                         )
                     }
                     return null
                 }
                 consecutiveInferenceFailures = 0
                 failureLogged = false
-                val reuse = maskWeightsBuffer ?: ByteArray(MASK_PIXEL_COUNT).also { maskWeightsBuffer = it }
+                val reuse = maskWeightsBuffer?.takeIf { it.size == floats.size }
+                    ?: ByteArray(floats.size).also { maskWeightsBuffer = it }
                 return FrameMaskCompositor.quantizeConfidenceFloatArray(
                     floats = floats,
-                    maskWidth = MASK_DIMENSION,
-                    maskHeight = MASK_DIMENSION,
+                    maskWidth = maskDim,
+                    maskHeight = maskDim,
                     reuseBuffer = reuse,
                     applySigmoid = graph.requiresSigmoid,
                 )
@@ -180,12 +184,18 @@ class MediaPipeFrameSegmenter(
         }
     }
 
+    fun isPermanentlyUnavailable(): Boolean = initializationFailed
+
     companion object {
         private const val TAG = "MediaPipeFrameSegmenter"
         const val DEFAULT_MODEL_ASSET_PATH = "selfie_segmenter.tflite"
-        private const val MASK_DIMENSION = 256
-        private const val MASK_PIXEL_COUNT = MASK_DIMENSION * MASK_DIMENSION
         private const val MAX_RECOVERY_ATTEMPTS = 1
+
+        internal fun resolveSquareMaskDimension(elementCount: Int): Int? {
+            if (elementCount <= 0) return null
+            val dim = sqrt(elementCount.toDouble()).toInt()
+            return if (dim > 0 && dim * dim == elementCount) dim else null
+        }
 
         internal fun selectForegroundMaskIndex(labels: List<String>, maskCount: Int): Int {
             if (maskCount <= 1) return 0
