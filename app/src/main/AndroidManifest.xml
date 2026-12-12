@@ -15,5 +15,34 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <property
+            android:name="android.app.appfunctions.app_metadata"
+            android:resource="@xml/appfunctions_app_metadata" />
+
+        <service
+            android:name=".appfunctions.PixelfrayAppFunctionService"
+            android:enabled="@bool/appfunctions_enabled"
+            android:exported="true"
+            android:permission="android.permission.BIND_APP_FUNCTION_SERVICE"
+            android:process=":appfunctions">
+            <property
+                android:name="android.app.appfunctions.v2"
+                android:value="pixelfray_app_function_service.xml" />
+            <intent-filter>
+                <action android:name="android.app.appfunctions.AppFunctionService" />
+            </intent-filter>
+        </service>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.appfunctions.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true"
+            android:process=":appfunctions">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/appfunctions_file_paths" />
+        </provider>
     </application>
 </manifest>
