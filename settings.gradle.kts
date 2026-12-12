@@ -2,6 +2,7 @@
 pluginManagement {
     val wasm2ktPath = providers.gradleProperty("wasm2ktDir").orNull ?: "third_party/wasm-component-kotlin"
     includeBuild(wasm2ktPath)
+    includeBuild("r8-baseline-profile-plugin")
     repositories {
         google()
         mavenCentral()

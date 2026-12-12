@@ -30,9 +30,12 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v6
       # The runner image ships the Android SDK and sets ANDROID_HOME.
-      - run: ./gradlew -PgenerateBaselineProfileOnBuild=false :app:testDebugUnitTest :app:assembleRelease :app:assembleDebugAndroidTest
+      - run: ./gradlew -p r8-baseline-profile-plugin test
+      - run: ./gradlew :app:testDebugUnitTest :app:assembleRelease :app:assembleDebugAndroidTest
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: android-test-reports
-          path: app/build/reports/
+          path: |
+            app/build/reports/
+            r8-baseline-profile-plugin/build/reports/

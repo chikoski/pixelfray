@@ -118,13 +118,14 @@ Android 16 以降を搭載した端末向けに、`androidx.appfunctions:1.0.0` 
 リポジトリのルートから以下のコマンドを実行します。
 
 ```bash
+./gradlew -p r8-baseline-profile-plugin test
 ./gradlew :app:testDebugUnitTest
 ./gradlew :app:assembleDebug
-./gradlew -PgenerateBaselineProfileOnBuild=false :app:assembleRelease
+./gradlew :app:assembleRelease
 ./gradlew :app:assembleDebugAndroidTest
 ```
 
-`testDebugUnitTest` はホスト JVM 上でユニットテストを実行し、4 パスのマスク合成、全プリセットと全フィルタの `validateRecipe` 検証、および複数フレーム処理と録画と保存の異常系の動作を検証します。初回ビルド時は `selfie_segmenter.tflite` を取得するためネットワーク接続が必要です。
+`testDebugUnitTest` はホスト JVM 上でユニットテストを実行し、4 パスのマスク合成、全プリセットと全フィルタの `validateRecipe` 検証、および複数フレーム処理と録画と保存の異常系の動作を検証します。初回ビルド時は `selfie_segmenter.tflite` を取得するためネットワーク接続が必要です。`:app:assembleRelease` は端末やエミュレーターを接続せずに R8 の出力からベースラインプロファイルを生成します。
 
 ## フレーム処理の計測
 
@@ -141,13 +142,9 @@ Android 16 以降を搭載した端末向けに、`androidx.appfunctions:1.0.0` 
 
 ## ベースラインプロファイルの生成
 
-`:baselineprofile` モジュールと `androidx.baselineprofile` プラグインを使って、アプリ起動と `png-glitch-component` のホットパスを含むベースラインプロファイルを生成します。`automaticGenerationDuringBuild = true` を設定しているため、端末やエミュレーターを接続した状態で `:app:assembleRelease` を実行すると自動収集が走ります。未接続でリリースビルドを作る場合は `-PgenerateBaselineProfileOnBuild=false` を指定してください。
+`r8-baseline-profile-plugin` が提供する `info.chikoski.r8-baseline-profile` プラグインにより、リリースビルド内で R8 の `mapping.txt` と出力 DEX からベースラインプロファイルを生成します。エミュレーターや実機を起動しなくても、`:app:assembleRelease` の実行時に `info.chikoski.pixelfray` と `wasm2kt.runtime` および `CpuSelfieSegmenterGraph` を対象としたプロファイルが生成され、ライブラリ付属のプロファイルと統合された上で `assets/dexopt/baseline.prof` へ組み込まれます。
 
-```bash
-./gradlew :app:generateBaselineProfile
-```
-
-`app/src/release/generated/baselineProfiles/` 配下の既存プロファイルは、リポジトリ移行時に旧パッケージ記述を `info.chikoski.pixelfray` へ機械的に書き換えて引き継いでいます。実機またはエミュレーターを接続できる環境では上記コマンドで再生成してください。
+起動経路のクラスには `HSPL` フラグを付与し、その他の対象メソッドには `HPL` フラグを付与します。難読化前のクラス名とメソッド名へ復元した一覧は `app/build/outputs/r8-baseline-profile/release/baseline-prof-readable.txt` に出力されます。既存の `:baselineprofile` モジュールは `FramePipelineBenchmark` による計測環境として維持し、ビルド時の自動収集は無効化しています。設計の背景とトレードオフは [ADR 0003](docs/adr/0003-r8-derived-baseline-profile.md) に記録しています。
 
 ## ライセンス
 

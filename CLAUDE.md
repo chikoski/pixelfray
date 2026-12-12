@@ -14,10 +14,11 @@ Pixelfray は Android 向けのカメラグリッチアプリです。カメラ�
 
 * `:app`
 * `:baselineprofile`
+* `r8-baseline-profile-plugin`
 * `third_party/wasm-component-kotlin`
 * `third_party/png-glitch`
 
-`:app` は Jetpack Compose の UI、3 段フレームパイプライン、Wasm セッション管理、MediaPipe セグメンテーション、および MP4 録画を含む本体モジュールです。`:baselineprofile` はベースラインプロファイル生成と合成フレームによるベンチマーク計測を担当します。
+`:app` は Jetpack Compose の UI、3 段フレームパイプライン、Wasm セッション管理、MediaPipe セグメンテーション、および MP4 録画を含む本体モジュールです。`:baselineprofile` は合成フレームによるベンチマーク計測と手動のプロファイル生成を担当します。`r8-baseline-profile-plugin` は Composite Build として `info.chikoski.r8-baseline-profile` プラグインを提供し、リリースビルド時の R8 出力からベースラインプロファイルを自動生成します。
 
 `third_party/wasm-component-kotlin` は Git サブモジュールであり、`settings.gradle.kts` の `includeBuild` により `io.github.wasm2kt` プラグインと `runtime-aot` を提供します。`third_party/png-glitch` は Wasm コンポーネントのソースリポジトリであり、`app/src/main/wasm/png-glitch-component.wasm` を再生成するときに使用します。
 
@@ -26,15 +27,15 @@ Pixelfray は Android 向けのカメラグリッチアプリです。カメラ�
 通常のビルド、ユニットテスト、プロファイル生成、および Wasm 再ビルドには次のコマンドを使用します。
 
 ```bash
+./gradlew -p r8-baseline-profile-plugin test
 ./gradlew :app:testDebugUnitTest
 ./gradlew :app:assembleDebug
-./gradlew -PgenerateBaselineProfileOnBuild=false :app:assembleRelease
+./gradlew :app:assembleRelease
 ./gradlew :app:assembleDebugAndroidTest
-./gradlew :app:generateBaselineProfile
 ./build-wasm.sh
 ```
 
-`./gradlew :app:testDebugUnitTest` はホスト JVM 上でユニットテストを実行します。リリースビルド時に端末やエミュレーターを接続しない場合は、`-PgenerateBaselineProfileOnBuild=false` を付けてベースラインプロファイル自動収集を無効にします。
+`./gradlew -p r8-baseline-profile-plugin test` はベースラインプロファイル生成プラグインのユニットテストを実行します。`./gradlew :app:testDebugUnitTest` はホスト JVM 上でアプリのユニットテストを実行します。`./gradlew :app:assembleRelease` はエミュレーターや実機を接続せずに R8 出力からベースラインプロファイルを生成して APK へ組み込みます。人間が読める確認用プロファイル一覧は `app/build/outputs/r8-baseline-profile/release/baseline-prof-readable.txt` に出力されます。設計の詳細は [ADR 0003](docs/adr/0003-r8-derived-baseline-profile.md) に記載しています。
 
 ローカルの別チェックアウトにある `wasm-component-kotlin` と並行開発する場合は、`-Pwasm2ktDir=/path/to/wasm-component-kotlin` を指定してサブモジュールの参照先を切り替えられます。`third_party/png-glitch` を更新した場合は `./build-wasm.sh` を実行し、`app/src/main/wasm/png-glitch-component.wasm` を再生成してコミットしてください。
 
