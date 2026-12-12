@@ -83,7 +83,11 @@ val downloadInteractiveSegmenterModel = tasks.register<DownloadMediaPipeModelTas
 
 android {
     namespace = "info.chikoski.pixelfray"
-    compileSdk = 35
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "info.chikoski.pixelfray"

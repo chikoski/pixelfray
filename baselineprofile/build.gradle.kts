@@ -5,7 +5,11 @@ plugins {
 
 android {
     namespace = "info.chikoski.pixelfray.baselineprofile"
-    compileSdk = 35
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         minSdk = 28
