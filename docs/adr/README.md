@@ -8,6 +8,7 @@
 | :-- | :------- | :--------- | :--------- |
 | [0001](0001-touch-object-foreground-segmentation.md) | タッチ選択による前景物体セグメンテーションと追従の設計 | Accepted | #10 |
 | [0002](0002-appfunctions-still-image-glitch.md) | Android AppFunctions 対応とヘッドレス静止画グリッチ・マスク合成の設計 | Accepted | #14 |
+| [0003](0003-r8-derived-baseline-profile.md) | R8 出力に基づくベースラインプロファイル自動生成プラグインの設計 | Accepted | なし |
 
 ## ADR を作成する基準
 
