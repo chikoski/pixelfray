@@ -1,6 +1,6 @@
 # 0002. Android AppFunctions 対応とヘッドレス静止画グリッチ・マスク合成の設計
 
-- ステータス: Proposed
+- ステータス: Accepted
 - 日付: 2026-12-11
 - 関連 Issue: #14
 
