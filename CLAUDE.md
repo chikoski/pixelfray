@@ -47,7 +47,7 @@ Pixelfray は Android 向けのカメラグリッチアプリです。カメラ�
 
 ## ビルド環境の前提
 
-Gradle デーモンは `gradle/gradle-daemon-jvm.properties` の指定により JDK 21 で動作します。Gradle が JDK 21 を自動検出できない環境では、`~/.gradle/gradle.properties` またはコマンドライン引数で `org.gradle.java.installations.paths` に JDK 21 のパスを指定します。たとえば macOS の Homebrew 環境では `/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home` を指定します。ビルドには Android SDK Platform 35 が必要であり、`ANDROID_HOME` 環境変数または `local.properties` の `sdk.dir` でパスを指定します。
+Gradle デーモンは `gradle/gradle-daemon-jvm.properties` の指定により JDK 21 で動作します。Gradle が JDK 21 を自動検出できない環境では、`~/.gradle/gradle.properties` またはコマンドライン引数で `org.gradle.java.installations.paths` に JDK 21 のパスを指定します。たとえば macOS の Homebrew 環境では `/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home` を指定します。ビルドには Android SDK Platform 37.2 が必要であり、`ANDROID_HOME` 環境変数または `local.properties` の `sdk.dir` でパスを指定します。
 
 初回ビルド時は `app/build.gradle.kts` の `downloadSelfieSegmenterModel` タスクと `downloadInteractiveSegmenterModel` タスクが公式配布元から `selfie_segmenter.tflite` と `magic_touch.tflite` を取得し、SHA-256 を検証して生成アセットへ組み込みます。そのため初回のみネットワーク接続が必要です。
 
