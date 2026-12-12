@@ -12,7 +12,7 @@ git clone --recursive https://github.com/chikoski/pixelfray.git
 
 `settings.gradle.kts` は `third_party/wasm-component-kotlin` を Composite Build として取り込み、`io.github.wasm2kt` プラグインと `runtime-aot` を供給します。ローカルの別ディレクトリにある `wasm-component-kotlin` と並行開発する場合は、コマンドライン引数 `-Pwasm2ktDir=/path/to/wasm-component-kotlin` で参照先を上書きできます。
 
-ビルド時は Gradle デーモン用に JDK 21 と Android SDK Platform 35 が必要です。`ANDROID_HOME` 環境変数または `local.properties` の `sdk.dir` に Android SDK のパスを設定してください。
+ビルド時は Gradle デーモン用に JDK 21 と Android SDK Platform 37.2 が必要です。`ANDROID_HOME` 環境変数または `local.properties` の `sdk.dir` に Android SDK のパスを設定してください。`minSdk` は 26 のまま維持しています。
 
 ## 構成
 
@@ -36,6 +36,14 @@ git clone --recursive https://github.com/chikoski/pixelfray.git
 * `GlitchViewModel.kt`
 * `GlitchCameraScreen.kt`
 * `MainActivity.kt`
+* `appfunctions/StillImageContracts.kt`
+* `appfunctions/StillImageCompositor.kt`
+* `appfunctions/StillImageGlitchEngine.kt`
+* `appfunctions/AppFunctionCacheCleaner.kt`
+* `appfunctions/UriImageDecoder.kt`
+* `appfunctions/AppFunctionOutputStore.kt`
+* `appfunctions/PixelfrayAppFunctionModels.kt`
+* `appfunctions/BasePixelfrayAppFunctionService.kt`
 
 `GlitchEngine.kt` は生成された `PngglitchComponent` のセッションと `chikoski:png-glitch/live` の `Session` リソースを管理します。WIT のエクスポート関数は非同期関数として定義されており、生成された `suspend fun` バインディングと `Mutex` を組み合わせてコルーチンから直列に呼び出します。初回フレームで `LiveSession.fromPixels` を呼び出し、2 フレーム目以降は `processFrame` を繰り返すことで PNG チャンク構築の負荷を抑えます。静止画シャッター押下時の全体パスでは `snapshot` を呼び出し、グリッチ状態の PNG バイト列を取得します。
 
@@ -80,6 +88,22 @@ PNG セッションのエンコード色空間は `ColorType.RGB` です。入�
 動画録画では表示用の最終画像をそのままエンコーダーへ渡すため、すべてのパスで表示内容と一致した映像が記録されます。静止画保存では、全体パスは既存の `snapshot` を使い、前景、背景、なしの 3 パスでは最終合成後の RGBA フレームから PNG バイト列を生成します。
 
 `com.google.mediapipe:tasks-vision:0.10.21` は `arm64-v8a`、`armeabi-v7a`、`x86` 向けのネイティブライブラリのみを同梱しているため、`x86_64` エミュレーターではセグメンテーションの初期化に失敗します。失敗時は画面へ通知を表示した上で全体パスと同等の処理へフォールバックします。また、4 パスの動的切り替え、人物セグメンテーション連携、およびタッチ物体選択と追従の実機におけるライブカメラ動作と推論時間は未計測です。
+
+### Android AppFunctions による静止画グリッチと合成
+
+Android 16 以降を搭載した端末向けに、`androidx.appfunctions:1.0.0` と KSP を用いたヘッドレス静止画処理を公開しています。`res/values/bools.xml` と `res/values-v36/bools.xml` の切り替えにより、API 35 以下の端末ではサービスを無効化し、既存のカメラ機能に影響を与えません。
+
+公開する関数は次の 5 つです。
+
+* `listGlitchPresets`
+* `listGlitchFilters`
+* `applyGlitch`
+* `applyMaskedGlitch`
+* `compositeGlitchedImage`
+
+`listGlitchPresets` は組み込みのキュレーション済みプリセットを返し、`listGlitchFilters` は `yamlExample` と非フィルタ再生成要否を含む PNG 対応フィルタ情報を返します。`applyGlitch` は単一画像 URI へグリッチを掛け、既定の `preserve_alpha` では元画像のアルファチャンネルを保持して出力します。`applyMaskedGlitch` は元画像と透過切り抜きまたは白黒マスクを受け取り、前景または背景のみへグリッチを掛けて合成します。`compositeGlitchedImage` はベース画像、重ねる画像、および任意のマスクを事前乗算空間の Source-Over で合成します。
+
+`BasePixelfrayAppFunctionService` と出力共有用 `FileProvider` は専用プロセス `:appfunctions` 上に分離し、ライブカメラの `GlitchEngine` や 3 段フレームパイプラインとはロックとメモリ空間を共有しません。出力 PNG は既定で `cacheDir/appfunctions/` へ書き出して `AppFunctionUriGrant` 付きで返却し、`saveToGallery` が真のときのみ `MediaStoreHelper.savePngSnapshot` で `Pictures/Pixelfray` へも保存します。なお、Android 16 および Android 17 実機での `AppFunctionUriGrant` 読み取り動作と Gemini および画像モデルを組み合わせた結合フローは、実機検証待ちとして扱います。詳細は [ADR 0002](docs/adr/0002-appfunctions-still-image-glitch.md) を参照してください。
 
 ## WebAssembly コンポーネントの更新手順
 

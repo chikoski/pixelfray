@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AppFunctionAppMetadata
+    xmlns:appfn="http://schemas.android.com/apk/res-auto"
+    appfn:displayDescription="@string/app_function_display_description"
+    appfn:instructions="Pixelfray applies PNG prediction-filter glitches to still images and composites transparent cutouts or grayscale masks onto base images. Call listGlitchPresets or listGlitchFilters first when discovering presets, parameter schemas, or whether a filter requires Regenerate fixed: none before it in Paeth sessions. Use applyGlitch for single images or transparent cutouts, applyMaskedGlitch to glitch foreground or background regions of a base image in one step, and compositeGlitchedImage to blend a glitched cutout or layer onto a base image." />

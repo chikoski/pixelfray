@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_function_display_description">Apply PNG prediction-filter glitch effects to still images and composite masked or transparent layers.</string>
+</resources>
