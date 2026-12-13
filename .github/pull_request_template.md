@@ -18,8 +18,9 @@ Closes #
 
 ## テスト確認チェックリスト
 
-変更した箇所や境界に応じて必要なテストを実行し、通過したことを確認します。`./gradlew :app:testDebugUnitTest` はホスト JVM のユニットテストを実行します。`./gradlew -PgenerateBaselineProfileOnBuild=false :app:assembleRelease` は R8 縮小を含むリリースビルドを検証します。`./gradlew :app:assembleDebugAndroidTest` は計装テスト用 APK のビルドを確認します。
+変更した箇所や境界に応じて必要なテストを実行し、通過したことを確認します。`./gradlew -p r8-baseline-profile-plugin test` はベースラインプロファイル生成プラグインのユニットテストを実行します。`./gradlew :app:testDebugUnitTest` はホスト JVM のユニットテストを実行します。`./gradlew :app:assembleRelease` は R8 縮小とベースラインプロファイル生成を含むリリースビルドを検証します。`./gradlew :app:assembleDebugAndroidTest` は計装テスト用 APK のビルドを確認します。
 
+- [ ] `./gradlew -p r8-baseline-profile-plugin test`
 - [ ] `./gradlew :app:testDebugUnitTest`
-- [ ] `./gradlew -PgenerateBaselineProfileOnBuild=false :app:assembleRelease`
+- [ ] `./gradlew :app:assembleRelease`
 - [ ] `./gradlew :app:assembleDebugAndroidTest`

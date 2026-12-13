@@ -45,8 +45,9 @@ description: Issue の信頼境界チェックと設計判断ゲートを経て�
 
 [CLAUDE.md](../../../CLAUDE.md) と [AGENTS.md](../../../AGENTS.md) の不変条件を守って実装とテストを追加します。実装後は変更範囲に応じて、次のローカル検証を実行します。
 
+* `./gradlew -p r8-baseline-profile-plugin test`
 * `./gradlew :app:testDebugUnitTest`
-* `./gradlew -PgenerateBaselineProfileOnBuild=false :app:assembleRelease`
+* `./gradlew :app:assembleRelease`
 * `./gradlew :app:assembleDebugAndroidTest`
 * `./build-wasm.sh`
 

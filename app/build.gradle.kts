@@ -7,6 +7,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
     id("androidx.baselineprofile")
+    id("info.chikoski.r8-baseline-profile")
     id("io.github.wasm2kt")
 }
 
@@ -177,11 +178,27 @@ androidComponents {
     }
 }
 
+r8BaselineProfile {
+    includePackages.addAll(
+        "info.chikoski.pixelfray",
+        "wasm2kt.runtime",
+    )
+    includeClasses.add("com.google.mediapipe.tasks.core.CpuSelfieSegmenterGraph")
+    startupClasses.addAll(
+        "info.chikoski.pixelfray.MainActivity",
+        "info.chikoski.pixelfray.GlitchCameraScreenKt",
+        "info.chikoski.pixelfray.ComposableSingletons\$GlitchCameraScreenKt",
+        "info.chikoski.pixelfray.GlitchViewModel",
+        "info.chikoski.pixelfray.GlitchEngine",
+        "info.chikoski.pixelfray.PreviewRenderer",
+        "info.chikoski.pixelfray.RecipePresets",
+        "info.chikoski.pixelfray.AdaptiveLayoutModeKt",
+    )
+}
+
 baselineProfile {
-    // Generating the profile needs a device or an emulator. Pass
-    // -PgenerateBaselineProfileOnBuild=false to build a release without one.
-    automaticGenerationDuringBuild = providers.gradleProperty("generateBaselineProfileOnBuild")
-        .map { it.toBoolean() }
-        .getOrElse(true)
-    dexLayoutOptimization = true
+    // Release profiles are derived directly from R8 outputs by info.chikoski.r8-baseline-profile.
+    // Keep :baselineprofile wired for FramePipelineBenchmark and manual profile collection only.
+    automaticGenerationDuringBuild = false
+    dexLayoutOptimization = false
 }
