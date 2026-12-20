@@ -13,6 +13,36 @@ if ! command -v "$WASM_TOOLS_BIN" >/dev/null 2>&1; then
   exit 1
 fi
 
+CARGO_DIR="${CARGO_HOME:-$HOME/.cargo}"
+RUSTUP_DIR="${RUSTUP_HOME:-$HOME/.rustup}"
+REMAP_ARGS=()
+if [[ -d "$CARGO_DIR" ]]; then
+  REMAP_ARGS+=("--remap-path-prefix=$(cd "$CARGO_DIR" && pwd -P)=/cargo")
+fi
+if [[ -d "$RUSTUP_DIR" ]]; then
+  REMAP_ARGS+=("--remap-path-prefix=$(cd "$RUSTUP_DIR" && pwd -P)=/rustup")
+fi
+if [[ -d "$PNG_GLITCH_DIR" ]]; then
+  REMAP_ARGS+=("--remap-path-prefix=$(cd "$PNG_GLITCH_DIR" && pwd -P)=/src")
+fi
+
+SEP=$'\x1f'
+ENCODED_RUSTFLAGS=""
+if [[ -n "${CARGO_ENCODED_RUSTFLAGS:-}" ]]; then
+  ENCODED_RUSTFLAGS="$CARGO_ENCODED_RUSTFLAGS"
+elif [[ -n "${RUSTFLAGS:-}" ]]; then
+  read -r -a EXISTING_FLAGS <<<"$RUSTFLAGS"
+  for flag in "${EXISTING_FLAGS[@]}"; do
+    ENCODED_RUSTFLAGS="${ENCODED_RUSTFLAGS:+$ENCODED_RUSTFLAGS$SEP}$flag"
+  done
+fi
+for arg in "${REMAP_ARGS[@]}"; do
+  ENCODED_RUSTFLAGS="${ENCODED_RUSTFLAGS:+$ENCODED_RUSTFLAGS$SEP}$arg"
+done
+if [[ -n "$ENCODED_RUSTFLAGS" ]]; then
+  export CARGO_ENCODED_RUSTFLAGS="$ENCODED_RUSTFLAGS"
+fi
+
 cargo build --manifest-path "$PNG_GLITCH_DIR/Cargo.toml" \
   -p png-glitch-component \
   --target wasm32-unknown-unknown \
