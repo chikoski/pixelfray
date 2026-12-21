@@ -45,7 +45,7 @@ git clone --recursive https://github.com/chikoski/pixelfray.git
 * `appfunctions/PixelfrayAppFunctionModels.kt`
 * `appfunctions/BasePixelfrayAppFunctionService.kt`
 
-`GlitchEngine.kt` は生成された `PngglitchComponent` のセッションと `chikoski:png-glitch/live` の `Session` リソースを管理します。WIT のエクスポート関数は非同期関数として定義されており、生成された `suspend fun` バインディングと `Mutex` を組み合わせてコルーチンから直列に呼び出します。初回フレームで `LiveSession.fromPixels` を呼び出し、2 フレーム目以降は `processFrame` を繰り返すことで PNG チャンク構築の負荷を抑えます。静止画シャッター押下時の全体パスでは `snapshot` を呼び出し、グリッチ状態の PNG バイト列を取得します。
+`GlitchEngine.kt` は生成された `PngglitchComponent` のセッションと `chikoski:png-glitch/live` の `Session` リソースを管理します。WIT のエクスポート関数はすべて同期関数として定義されており、`GlitchEngine.kt` 側で生成された同期バインディングを `suspend fun` と `Mutex` で包んでコルーチンから直列に呼び出します。初回フレームで `LiveSession.fromPixels` を呼び出し、2 フレーム目以降は `processFrame` を繰り返すことで PNG チャンク構築の負荷を抑えます。静止画シャッター押下時の全体パスでは `snapshot` を呼び出し、グリッチ状態の PNG バイト列を取得します。
 
 カメラの各フレームは `FrameConverter.kt` と `RgbaFrameTransform.kt` により、回転、前面カメラのミラー、縮小を 1 回の走査でまとめて行ってから `GlitchEngine` に渡します。解像度の切り替えはグリッチ処理を行うサイズを選ぶもので、360p、540p、720p の 3 段階から選択でき、既定値は 540p です。カメラにはアスペクト比 16:9 で要求以上のサイズを要求し、長辺と短辺がそれぞれ 640×360、960×540、1280×720 に収まるように縮小します。拡大処理は行いません。
 
